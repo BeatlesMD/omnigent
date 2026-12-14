@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import os
 from collections.abc import Callable, Coroutine
 from typing import Any
 
@@ -66,6 +67,27 @@ _MULTIPART_OVERHEAD_BYTES = 64 * 1024
 _USER_AGENTS_PAGE_LIMIT = 50
 # How many sessions using an agent we count before reporting "N+".
 _IN_USE_COUNT_CAP = 100
+
+
+def _hidden_builtin_agent_names() -> frozenset[str]:
+    """Agent names omitted from the built-in catalog.
+
+    ``OMNIGENT_HIDDEN_BUILTIN_AGENTS`` is a comma-separated list of built-in
+    agent names to leave out of ``GET /v1/agents`` responses. Presentation
+    only: the rows stay in the store (their ids still resolve, existing
+    sessions and history are untouched), and unsetting the variable restores
+    them. Default (unset) hides nothing — behavior is unchanged unless an
+    operator opts in. Lets a deployment trim never-used harness tiles from
+    the web UI's new-session picker.
+
+    Read per request rather than cached at import: negligible cost at this
+    call rate, and an env change takes effect on restart without
+    module-reload ordering concerns.
+
+    :returns: The set of hidden agent names (possibly empty).
+    """
+    raw = os.environ.get("OMNIGENT_HIDDEN_BUILTIN_AGENTS", "")
+    return frozenset(name.strip() for name in raw.split(",") if name.strip())
 
 
 def _to_agent_object(agent: Agent, agent_cache: AgentCache) -> AgentObject:
@@ -483,12 +505,17 @@ def create_builtin_agents_router(
             suppressed: frozenset[str] = getattr(
                 request.app.state, "suppressed_agent_names", frozenset()
             )
+            # Keep the deployment's presentation filter separate from
+            # upstream suppression and preserve the original page cursors.
+            hidden = _hidden_builtin_agent_names()
             return AgentList(
                 data=[
                     _to_agent_object(a, agent_cache)
                     for a in page.data
                     # The proactive agent runs only from its hidden tasks.
-                    if a.name not in suppressed and a.id not in PROACTIVE_AGENT_IDS
+                    if a.name not in suppressed
+                    and a.name not in hidden
+                    and a.id not in PROACTIVE_AGENT_IDS
                 ],
                 first_id=page.first_id,
                 last_id=page.last_id,

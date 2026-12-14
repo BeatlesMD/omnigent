@@ -3,6 +3,7 @@ import { useCallback, useMemo } from "react";
 import { useOptionalMineSessions, useSidebarData } from "./useSidebarData";
 import { authenticatedFetch } from "@/lib/identity";
 import { useServerInfo } from "@/lib/CapabilitiesContext";
+import { isAgentSelectable } from "@/lib/agentVisibility";
 import { agentRootName } from "@/lib/forkHarness";
 import { capitalizeAgentName, useAcpHarnessIds, useHarnessLabels } from "@/lib/agentLabels";
 import {
@@ -843,11 +844,13 @@ export function useAvailableAgents(options: UseAvailableAgentsOptions = {}) {
   // reaches consumers without waiting for the cached merged list to refetch.
   const select = useMemo(
     () => (agents: AvailableAgent[]) =>
+      // Filter the observed result after enrichment and pin restoration;
+      // historical session queries and their caches stay untouched.
       applyAcpHarnessCatalog(
         withLookedUpAgents(agents, pinnedLookupAgents),
         acpHarnessIds,
         harnessLabels,
-      ),
+      ).filter((agent) => isAgentSelectable(agent.name)),
     [pinnedLookupAgents, acpHarnessIds, harnessLabels],
   );
   // Render catalog, owned, and resolved pinned agents while session discovery loads.

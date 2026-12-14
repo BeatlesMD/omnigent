@@ -969,8 +969,8 @@ def codex_host_skills(ctx: SkillSourceContext) -> list[SkillSpec]:
     but not shown (correct — Codex won't register a malformed skill as a
     command either).
 
-    Native skills come first and ignore ``skills_filter``: Codex loads repo
-    skills whatever the filter and ranks them above the linked user skills.
+    OmniDev previews repository skills only for native sessions, honoring
+    menu filters and ranking them above the linked user skills.
     Codex lists every same-named copy, and a plain ``$name`` that matches more
     than one injects none of them. Codex has no precedence within the repo
     scope, so the nearest directory wins here.
@@ -1000,9 +1000,12 @@ def codex_host_skills(ctx: SkillSourceContext) -> list[SkillSpec]:
     host_override = ctx.codex_home if ctx.is_native else None
     cwd = ctx.roots[0] if ctx.roots else None
     sources = codex_skill_sources(
-        ctx.bundle_dir, ctx.home, codex_home=host_override, workspace=cwd
+        ctx.bundle_dir, ctx.home, codex_home=host_override, workspace=cwd if ctx.is_native else None
     )
-    selected = select_codex_skill_dirs("all", sources.native)
+    # Filter after parsing so legacy frontmatter labels remain selectable.
+    selected = select_codex_skill_dirs(
+        "none" if ctx.skills_filter == "none" else "all", sources.native
+    )
     for name, skill_dir in select_codex_skill_dirs(ctx.skills_filter, sources.linked).items():
         selected.setdefault(name, skill_dir)
     out: list[SkillSpec] = []
@@ -1010,6 +1013,8 @@ def codex_host_skills(ctx: SkillSourceContext) -> list[SkillSpec]:
         try:
             spec = _parse_skill(skill_dir / "SKILL.md")
         except (OmnigentError, OSError):  # best-effort discovery
+            continue
+        if isinstance(ctx.skills_filter, list) and not skill_matches_names(spec, ctx.skills_filter):
             continue
         out.append(replace(spec, name=name))
     codex_home = host_override if host_override is not None else ctx.home / ".codex"
